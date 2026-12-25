@@ -11,6 +11,7 @@ import {
   Loader2,
   AlertCircle,
   Languages,
+  FileImage,
 } from "lucide-react";
 import {
   SUPPORTED_LANGUAGES,
@@ -49,6 +50,8 @@ export default function HomePage() {
   const [loadingTwist, setLoadingTwist] = useState(false);
   const [loadingTwistAudio, setLoadingTwistAudio] = useState(false);
   const [loadingRecall, setLoadingRecall] = useState(false);
+  const [loadingOcr, setLoadingOcr] = useState(false);
+  const [ocrStatus, setOcrStatus] = useState<string>("");
   const [evaluatingIdx, setEvaluatingIdx] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string>("");
 
@@ -73,6 +76,41 @@ export default function HomePage() {
       }
     };
     reader.readAsText(file);
+  }
+
+  async function handleDocumentUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErrorMsg("");
+    setLoadingOcr(true);
+    setOcrStatus(`Extracting text from ${file.name} via Sarvam Vision...`);
+
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("language", "en-IN");
+
+      const res = await fetch("/api/ocr", {
+        method: "POST",
+        body: formData,
+      });
+      const data = (await res.json()) as {
+        text?: string;
+        fileName?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.text) {
+        throw new Error(data.error || "Document OCR failed.");
+      }
+      setSourceText(data.text);
+      setOcrStatus(`Extracted text from ${data.fileName || file.name}`);
+    } catch (err) {
+      setOcrStatus("");
+      setErrorMsg(err instanceof Error ? err.message : "Document OCR failed.");
+    } finally {
+      setLoadingOcr(false);
+      e.target.value = "";
+    }
   }
 
   async function handleTranslate() {
@@ -309,8 +347,29 @@ export default function HomePage() {
                   className="hidden"
                 />
               </label>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#C2592A]/40 bg-[#FFF4EE] px-3 py-1.5 text-xs font-medium text-[#C2592A] hover:bg-[#FFE8DC]">
+                {loadingOcr ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <FileImage className="h-3.5 w-3.5" />
+                )}
+                {loadingOcr ? "OCR running..." : "Upload PDF / Image (OCR)"}
+                <input
+                  type="file"
+                  accept=".pdf,image/png,image/jpeg,image/webp"
+                  onChange={handleDocumentUpload}
+                  disabled={loadingOcr}
+                  className="hidden"
+                />
+              </label>
             </div>
           </div>
+
+          {ocrStatus && (
+            <p className="mb-2 text-xs font-medium text-[#C2592A]">
+              {ocrStatus}
+            </p>
+          )}
 
           <textarea
             rows={5}

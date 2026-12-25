@@ -1,3 +1,5 @@
+import JSZip from "jszip";
+
 const SARVAM_BASE_URL = "https://api.sarvam.ai";
 
 function getApiKey(): string {
@@ -126,4 +128,144 @@ export async function generateWithSarvam105B(params: {
   });
 
   return data.choices?.[0]?.message?.content?.trim() || "";
+}
+
+function extractTextFromResultsPayload(payload: unknown): string {
+  const texts: string[] = [];
+  function walk(node: unknown) {
+    if (!node) return;
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item);
+      return;
+    }
+    if (typeof node === "object") {
+      const obj = node as Record<string, unknown>;
+      if (typeof obj.text === "string" && obj.text.trim()) {
+        texts.push(obj.text.trim());
+      } else if (typeof obj.content === "string" && obj.content.trim()) {
+        texts.push(obj.content.trim());
+      }
+      for (const [k, v] of Object.entries(obj)) {
+        if (k !== "text" && k !== "content") walk(v);
+      }
+    }
+  }
+  walk(payload);
+  return texts.join("\n\n");
+}
+
+export async function extractDocumentWithSarvamVision(params: {
+  fileBuffer: ArrayBuffer;
+  fileName: string;
+  mimeType: string;
+  language?: string;
+}): Promise<{ text: string; jobId: string }> {
+  const apiKey = getApiKey();
+  const formData = new FormData();
+  const blob = new Blob([params.fileBuffer], {
+    type: params.mimeType || "application/octet-stream",
+  });
+  formData.append("file", blob, params.fileName);
+  formData.append("language", params.language || "en-IN");
+  formData.append("output_format", "md");
+
+  const startRes = await fetch(`${SARVAM_BASE_URL}/doc-ai/v1/job/parse`, {
+    method: "POST",
+    headers: {
+      "api-subscription-key": apiKey,
+    },
+    body: formData,
+  });
+
+  if (!startRes.ok) {
+    const errText = await startRes.text();
+    throw new Error(
+      `Sarvam Document AI (/doc-ai/v1/job/parse) failed [${startRes.status}]: ${errText}`
+    );
+  }
+
+  const startData = (await startRes.json()) as { job_id?: string };
+  const jobId = startData.job_id;
+  if (!jobId) {
+    throw new Error("Sarvam Document AI did not return a job_id.");
+  }
+
+  const maxAttempts = 30;
+  let finalStatus = "";
+  for (let i = 0; i < maxAttempts; i++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    const statusRes = await fetch(
+      `${SARVAM_BASE_URL}/doc-ai/v1/job/${jobId}/status`,
+      {
+        headers: { "api-subscription-key": apiKey },
+      }
+    );
+    if (!statusRes.ok) continue;
+    const statusData = (await statusRes.json()) as {
+      status?: string;
+      error?: string;
+    };
+    finalStatus = statusData.status || "";
+    if (finalStatus === "completed" || finalStatus === "partially_completed") {
+      break;
+    }
+    if (finalStatus === "failed" || finalStatus === "rejected") {
+      throw new Error(
+        `Document AI job ${finalStatus}: ${statusData.error || "Unknown error"}`
+      );
+    }
+  }
+
+  if (finalStatus !== "completed" && finalStatus !== "partially_completed") {
+    throw new Error("Document AI job timed out. Please try a smaller file.");
+  }
+
+  // Try downloading the Markdown from the output ZIP first
+  const dlRes = await fetch(
+    `${SARVAM_BASE_URL}/doc-ai/v1/job/${jobId}/download-url`,
+    {
+      headers: { "api-subscription-key": apiKey },
+    }
+  );
+
+  if (dlRes.ok) {
+    const dlData = (await dlRes.json()) as {
+      url?: string;
+      download_url?: string;
+    };
+    const signedUrl = dlData.download_url || dlData.url;
+    if (signedUrl) {
+      const zipRes = await fetch(signedUrl);
+      if (zipRes.ok) {
+        const zipBuf = await zipRes.arrayBuffer();
+        const zip = await JSZip.loadAsync(zipBuf);
+        const mdFile = Object.keys(zip.files).find((name) =>
+          name.endsWith(".md")
+        );
+        if (mdFile) {
+          const mdText = await zip.files[mdFile].async("string");
+          if (mdText.trim()) {
+            return { text: mdText.trim(), jobId };
+          }
+        }
+      }
+    }
+  }
+
+  // Fallback to structured /results endpoint
+  const resultsRes = await fetch(
+    `${SARVAM_BASE_URL}/doc-ai/v1/job/${jobId}/results`,
+    {
+      headers: { "api-subscription-key": apiKey },
+    }
+  );
+  if (resultsRes.ok) {
+    const resultsJson = (await resultsRes.json()) as unknown;
+    const extracted = extractTextFromResultsPayload(resultsJson);
+    if (extracted.trim()) {
+      return { text: extracted.trim(), jobId };
+    }
+  }
+
+  throw new Error("Document AI completed but returned no readable text.");
 }
