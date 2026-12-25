@@ -80,9 +80,31 @@ export async function translateWithSarvam(params: {
   };
 }
 
-function sanitizeTextForSpeech(raw: string): string {
+function stripVisionCaptions(raw: string): string {
+  // Remove Sarvam Vision italic image-analysis blocks regardless of opening phrase
   return raw
-    .replace(/\*+(?:The|This) image (?:displays|shows|depicts)[\s\S]*?(?:\*+|\n---\n)/gi, "\n")
+    .replace(
+      /(?:^|\n)\*+[^\n]*(?:Script\*\*|The image|This image|Detailed (?:Description|Breakdown)|Chain of Thought|Contextual Information|Cultural Context|Word Analysis)[\s\S]*?Conclusion:[\s\S]*?\*\s*(?=\n|$)/gi,
+      "\n"
+    )
+    .replace(
+      /(?:^|\n)\*+(?:The|This) image (?:displays|shows|depicts)[\s\S]*?\*\s*(?=\n|$)/gi,
+      "\n"
+    );
+}
+
+function trimToFirstChapter(raw: string): string {
+  const match = raw.match(
+    /(?:^|\n)((?:भाग|अध्याय|chapter|part)\s*[0-9१-९]+[^\n]*)/i
+  );
+  if (match && typeof match.index === "number" && match.index < 1500) {
+    return raw.slice(match.index).trim();
+  }
+  return raw;
+}
+
+function sanitizeTextForSpeech(raw: string): string {
+  return stripVisionCaptions(raw)
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/https?:\/\/\S+|www\.\S+/gi, "")
@@ -145,15 +167,16 @@ export async function generateWithSarvam105B(params: {
 }
 
 function cleanExtractedMarkdown(raw: string): string {
-  return raw
+  const cleaned = stripVisionCaptions(raw)
     .replace(/!\[[^\]]*\]\(data:image\/[^)]+\)/gi, "")
     .replace(/<img[^>]+src=["']data:image\/[^"']+["'][^>]*>/gi, "")
-    .replace(/\*+(?:The|This) image (?:displays|shows|depicts)[\s\S]*?\*\s*/gi, "")
     .replace(/^\d*\s*(?:https?:\/\/|www\.)\S+\s*$/gim, "")
     .replace(/^[-*_]{3,}\s*$/gm, "")
     .replace(/^#{1,6}\s+/gm, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+
+  return trimToFirstChapter(cleaned);
 }
 
 function extractTextFromResultsPayload(payload: unknown): string {
