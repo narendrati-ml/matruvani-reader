@@ -80,14 +80,28 @@ export async function translateWithSarvam(params: {
   };
 }
 
+function sanitizeTextForSpeech(raw: string): string {
+  return raw
+    .replace(/\*+(?:The|This) image (?:displays|shows|depicts)[\s\S]*?(?:\*+|\n---\n)/gi, "\n")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/https?:\/\/\S+|www\.\S+/gi, "")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/^[-*_]{3,}\s*$/gm, "")
+    .replace(/[*_`~]/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 export async function synthesizeWithBulbul(params: {
   text: string;
   targetLanguage: string;
   speaker?: string;
   pace?: number;
 }): Promise<{ audioBase64: string }> {
-  // Bulbul accepts up to ~2500 characters; keep Day 1 audio crisp and reliable
-  const clipped = params.text.slice(0, 2400);
+  // Bulbul accepts up to ~2500 characters; strip markdown/URLs so only story prose is spoken
+  const cleaned = sanitizeTextForSpeech(params.text);
+  const clipped = cleaned.slice(0, 2400);
 
   const data = await sarvamFetch<{ audios: string[] }>("/text-to-speech", {
     text: clipped,
@@ -134,6 +148,10 @@ function cleanExtractedMarkdown(raw: string): string {
   return raw
     .replace(/!\[[^\]]*\]\(data:image\/[^)]+\)/gi, "")
     .replace(/<img[^>]+src=["']data:image\/[^"']+["'][^>]*>/gi, "")
+    .replace(/\*+(?:The|This) image (?:displays|shows|depicts)[\s\S]*?\*\s*/gi, "")
+    .replace(/^\d*\s*(?:https?:\/\/|www\.)\S+\s*$/gim, "")
+    .replace(/^[-*_]{3,}\s*$/gm, "")
+    .replace(/^#{1,6}\s+/gm, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
