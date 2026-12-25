@@ -13,14 +13,6 @@ MatruVani Reader is a native-language reading and audio-recall web app. Paste or
 | **Sarvam 105B** | `POST /v1/chat/completions` | Generates Smart AI Twists and interactive recall questions + answer evaluation |
 | **Document AI (Sarvam Vision)** | `POST /doc-ai/v1/job/parse` | Extracts text (OCR) from uploaded book page photos (`.png`, `.jpg`, `.webp`) and `.pdf` files |
 
-## 5-Day Build Plan
-
-- **Day 1 (Dec 25):** Core Next.js + TypeScript scaffold, Sarvam Translate + Bulbul TTS + Sarvam 105B + Document AI OCR integration, Smart AI Twist, and Recall Check flow.
-- **Day 2 (Dec 26):** Book page photo & PDF upload powered by Sarvam Document AI (Sarvam Vision).
-- **Day 3 (Dec 27):** Reading sessions, saved library & recall streaks.
-- **Day 4 (Dec 28):** Voice-based recall answers using Saaras STT + UI polish.
-- **Day 5 (Dec 29–30):** Production deployment, demo video, and final submission.
-
 ## Local Setup
 
 1. Clone the repository and install dependencies:
