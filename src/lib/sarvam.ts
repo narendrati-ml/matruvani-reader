@@ -130,6 +130,14 @@ export async function generateWithSarvam105B(params: {
   return data.choices?.[0]?.message?.content?.trim() || "";
 }
 
+function cleanExtractedMarkdown(raw: string): string {
+  return raw
+    .replace(/!\[[^\]]*\]\(data:image\/[^)]+\)/gi, "")
+    .replace(/<img[^>]+src=["']data:image\/[^"']+["'][^>]*>/gi, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 function extractTextFromResultsPayload(payload: unknown): string {
   const texts: string[] = [];
   function walk(node: unknown) {
@@ -140,9 +148,17 @@ function extractTextFromResultsPayload(payload: unknown): string {
     }
     if (typeof node === "object") {
       const obj = node as Record<string, unknown>;
-      if (typeof obj.text === "string" && obj.text.trim()) {
+      if (
+        typeof obj.text === "string" &&
+        obj.text.trim() &&
+        !obj.text.trim().startsWith("data:image/")
+      ) {
         texts.push(obj.text.trim());
-      } else if (typeof obj.content === "string" && obj.content.trim()) {
+      } else if (
+        typeof obj.content === "string" &&
+        obj.content.trim() &&
+        !obj.content.trim().startsWith("data:image/")
+      ) {
         texts.push(obj.content.trim());
       }
       for (const [k, v] of Object.entries(obj)) {
@@ -151,7 +167,7 @@ function extractTextFromResultsPayload(payload: unknown): string {
     }
   }
   walk(payload);
-  return texts.join("\n\n");
+  return cleanExtractedMarkdown(texts.join("\n\n"));
 }
 
 export async function extractDocumentWithSarvamVision(params: {
@@ -239,13 +255,19 @@ export async function extractDocumentWithSarvamVision(params: {
       if (zipRes.ok) {
         const zipBuf = await zipRes.arrayBuffer();
         const zip = await JSZip.loadAsync(zipBuf);
-        const mdFile = Object.keys(zip.files).find((name) =>
-          name.endsWith(".md")
-        );
-        if (mdFile) {
-          const mdText = await zip.files[mdFile].async("string");
-          if (mdText.trim()) {
-            return { text: mdText.trim(), jobId };
+        const mdFiles = Object.keys(zip.files)
+          .filter((name) => name.endsWith(".md") && !name.startsWith("__MACOSX"))
+          .sort();
+        if (mdFiles.length > 0) {
+          const parts: string[] = [];
+          for (const mdFile of mdFiles) {
+            const rawMd = await zip.files[mdFile].async("string");
+            const cleaned = cleanExtractedMarkdown(rawMd);
+            if (cleaned) parts.push(cleaned);
+          }
+          const combined = parts.join("\n\n").trim();
+          if (combined) {
+            return { text: combined, jobId };
           }
         }
       }
