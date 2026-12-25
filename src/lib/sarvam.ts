@@ -48,14 +48,39 @@ function splitTextIntoChunks(text: string, maxLen = 1800): string[] {
   return chunks;
 }
 
+function detectScriptLanguage(text: string): string {
+  if (/[\u0900-\u097F]/.test(text)) return "hi-IN";
+  if (/[\u0980-\u09FF]/.test(text)) return "bn-IN";
+  if (/[\u0A00-\u0A7F]/.test(text)) return "pa-IN";
+  if (/[\u0A80-\u0AFF]/.test(text)) return "gu-IN";
+  if (/[\u0B00-\u0B7F]/.test(text)) return "od-IN";
+  if (/[\u0B80-\u0BFF]/.test(text)) return "ta-IN";
+  if (/[\u0C00-\u0C7F]/.test(text)) return "te-IN";
+  if (/[\u0C80-\u0CFF]/.test(text)) return "kn-IN";
+  if (/[\u0D00-\u0D7F]/.test(text)) return "ml-IN";
+  return "en-IN";
+}
+
 export async function translateWithSarvam(params: {
   text: string;
   sourceLanguage?: string;
   targetLanguage: string;
 }): Promise<{ translatedText: string; detectedSourceLanguage?: string }> {
+  const resolvedSource =
+    !params.sourceLanguage || params.sourceLanguage === "auto"
+      ? detectScriptLanguage(params.text)
+      : params.sourceLanguage;
+
+  if (resolvedSource === params.targetLanguage) {
+    return {
+      translatedText: params.text,
+      detectedSourceLanguage: resolvedSource,
+    };
+  }
+
   const chunks = splitTextIntoChunks(params.text, 1800);
   const results: string[] = [];
-  let detectedSourceLanguage: string | undefined;
+  let detectedSourceLanguage: string | undefined = resolvedSource;
 
   for (const chunk of chunks) {
     const data = await sarvamFetch<{
@@ -63,13 +88,13 @@ export async function translateWithSarvam(params: {
       source_language_code?: string;
     }>("/translate", {
       input: chunk,
-      source_language_code: params.sourceLanguage || "auto",
+      source_language_code: resolvedSource,
       target_language_code: params.targetLanguage,
       model: "sarvam-translate:v1",
     });
 
     results.push(data.translated_text);
-    if (!detectedSourceLanguage && data.source_language_code) {
+    if (data.source_language_code) {
       detectedSourceLanguage = data.source_language_code;
     }
   }
